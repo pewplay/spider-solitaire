@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
+  "title": "Spider Solitaire",
+  "description": "Build King-to-Ace runs in the same suit to clear all ten columns in Spider Solitaire with 1, 2 or 4 suits. Free card game in your browser.",
+  "about": "Spider Solitaire is one of the most popular patience games, played with two full decks across ten columns. You can stack any card on a card one rank higher, but only runs of the same suit can be moved together. Complete a full run from King down to Ace in one suit and it leaves the table; clear all eight runs to win.\n\nWhen you run out of useful moves, tap the deck to deal one new card onto every column. Empty columns are precious, since any card or run can go there. Choose one suit for a relaxing game, two suits for a real challenge or all four suits for an expert puzzle.\n\nDrag cards with the mouse or your finger, or simply tap a card to send it to the best spot. Unlimited undo and hints help you out, and your best score is saved for each difficulty.",
+  "howToPlay": "Move cards onto a card one rank higher; runs of the same suit can be moved as a group. Turn over face-down cards by moving the cards on top of them. Tap the deck to deal ten new cards when no column is empty. Clear all eight King-to-Ace runs of the same suit to win.",
+  "controls": [
+    {
+      "input": "Drag",
+      "action": "Move a card or a run"
+    },
+    {
+      "input": "Tap / Click",
+      "action": "Send a card to the best column"
+    },
+    {
+      "input": "Deck / Space",
+      "action": "Deal a new row"
+    },
+    {
+      "input": "Z / H",
+      "action": "Undo / show a hint"
+    },
+    {
+      "input": "Esc / P",
+      "action": "Pause"
+    }
+  ],
+  "tips": [
+    "Prefer moves that turn over a face-down card.",
+    "Build in the same suit whenever you can, even if another move looks quicker.",
+    "Keep an empty column free as long as possible: it is your best tool.",
+    "Before dealing a new row, tidy up the columns so the new cards do not bury long runs."
+  ],
+  "faq": [
+    {
+      "question": "Is Spider Solitaire free to play?",
+      "answer": "Yes. Spider Solitaire is free and runs in your browser, with no download or sign-up."
+    },
+    {
+      "question": "Can I play on a phone or tablet?",
+      "answer": "Yes. Tap a card to move it automatically or drag it where you want. Landscape gives the biggest cards on phones; tablets work great in both orientations."
+    },
+    {
+      "question": "What is the difference between 1, 2 and 4 suits?",
+      "answer": "With fewer suits more cards can be grouped into runs, so the game is easier. One suit is relaxing, two is a good challenge and four is for experts."
+    }
+  ],
+  "category": "Card",
+  "tags": [
+    "solitaire",
+    "spider",
+    "cards",
+    "patience",
+    "classic"
+  ],
+  "author": "PewPlay",
+  "playMode": "SinglePlayer",
+  "orientation": "any",
+  "cover": "cover.png",
+  "screenshots": [
+    "screenshots/1.png",
+    "screenshots/2.png",
+    "screenshots/3.png"
+  ],
+  "added": "2026-11-26",
+  "draft": false
+}
