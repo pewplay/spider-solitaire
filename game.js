@@ -1,329 +1,754 @@
 // ================================================================
-//  SPIDER SOLITAIRE — PewPlay
-//  @bg #0f4a33
-//  @accent #f2b632
-//  @files cards.js
-//  10 colonne, 104 carte, 1, 2 o 4 semi. Trascina o tocca per muovere,
-//  annulla, suggerimento, punteggio classico (500 − mosse + 100 a scala).
+//  SPIDER SOLITAIRE — PewPlay (originale PewPlay, revisionato 15/12/2026)
+//  Mantenuti: 10 colonne, 104 carte, 1/2/4 semi, distribuzione
+//  54 + 5 file da 10, sole sequenze dello stesso seme si muovono
+//  insieme, scala K-A completata lascia il tavolo, punteggio
+//  classico (500 - 1 a mossa + 100 a scala, undo -1), carte
+//  disegnate da codice (cards.js), chiavi vecchie suits/best-0..2/muted.
+//  Nuovi: guscio pp-start/pp-panel, tema chiaro/scuro, Continue con
+//  salvataggio automatico, hint spiegato, rilevamento "nessuna
+//  mossa", tastiera completa, barra azioni sempre visibile (prima
+//  Undo/Hint sparivano sugli schermi stretti), colonne lunghe
+//  compresse dentro lo schermo.
 // ================================================================
 (function () {
   'use strict';
-  const { clamp, sfx, store } = PP;
-  const C = window.Cards;
+  var C = window.Cards;
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('game'), ctx = canvas.getContext('2d');
+  var startEl = $('start'), overlayEl = $('overlay'), hudEl = $('hud'),
+      cornerEl = $('corner'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status');
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const GAME_ID = 'spider-solitaire';
-  const SUITS = ['1 suit', '2 suits', '4 suits'];
+  // ── salvataggi (prefisso gioco; vecchie chiavi suits/best-*/muted intatte) ──
+  var store = {
+    get: function (k, fb) {
+      try { var v = localStorage.getItem('spider-solitaire:' + k); return v === null ? fb : JSON.parse(v); }
+      catch (e) { return fb; }
+    },
+    set: function (k, v) { try { localStorage.setItem('spider-solitaire:' + k, JSON.stringify(v)); } catch (e) { /* pieno */ } },
+    del: function (k) { try { localStorage.removeItem('spider-solitaire:' + k); } catch (e) { /* ok */ } }
+  };
+  var muted = !!store.get('muted', false);
 
-  let suitMode = 0;
-  let cols, stock, done, score, moves, history, time, won;
-  let geo = { cw: 60, ch: 84, x0: 0, gap: 6, top: 90 };
-  let drag = null, hint = null, hintT = 0, flying = [];
-  let btns = [];
+  // ── audio da codice ──
+  var ac = null;
+  function tone(freq, dur, type, vol, slideTo) {
+    if (muted) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+      g.gain.setValueAtTime(vol || 0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+    } catch (e) { /* niente audio */ }
+  }
+  function noise(dur, vol) {
+    if (muted) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      var n = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      var src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+      src.buffer = buf; f.type = 'highpass'; f.frequency.value = 1800; g.gain.value = vol || 0.1;
+      src.connect(f); f.connect(g); g.connect(ac.destination); src.start();
+    } catch (e) { /* niente audio */ }
+  }
+  function winSound() { [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.22, 'triangle', 0.1); }, i * 120); }); }
 
-  const bestKey = () => `best-${suitMode}`;
+  // ── stato ──
+  var SUITS_LABEL = ['1 suit', '2 suits', '4 suits'];
+  var SUIT_NAMES = ['spades', 'hearts', 'diamonds', 'clubs'];
+  var RANK_NAMES = ['', 'Ace', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'Jack', 'Queen', 'King'];
+  var suitMode = 0;
+  var cols, stock, doneSuits, score, moves, history, time, won;
+  var state = 'menu'; // menu | playing | paused | over
+  var geo = { cw: 60, ch: 84, x0: 8, gap: 6, rowY: 58, top: 160 };
+  var W = 0, H = 0;
+  var drag = null, flying = [], particles = [];
+  var hintMark = null, msgTimer = 0, stuckTimer = 0, suppressSave = false;
+  var cursor = { col: 0, idx: 0 }, selection = null, kbActive = false;
 
-  // ── MAZZO ───────────────────────────────────────
-  function deal() {
-    const suits = suitMode === 0 ? [0] : suitMode === 1 ? [0, 1] : [0, 1, 2, 3];
-    const deck = [];
-    const copies = 8 / suits.length;
-    for (let k = 0; k < copies; k++) for (const s of suits) for (let r = 1; r <= 13; r++) deck.push({ r, s, up: false });
-    PP.shuffle(deck);
-    cols = Array.from({ length: 10 }, () => []);
-    for (let i = 0; i < 54; i++) cols[i % 10].push(deck.pop());
-    for (const c of cols) c[c.length - 1].up = true;
-    stock = deck; // 50 carte
+  var cardName = function (c) { return RANK_NAMES[c.r] + ' of ' + SUIT_NAMES[c.s]; };
+  var fmt = function (s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+  var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
+  var bestKey = function () { return 'best-' + suitMode; };
+
+  // generatore ripetibile solo per disposizioni di prova/screenshot
+  function rng(seed) { var s = seed >>> 0; return function () { s = (s * 1103515245 + 12345) >>> 0; return ((s >>> 16) & 0x7fff) / 0x8000; }; }
+
+  // ── distribuzione (originale: 54 in colonna, 50 di stock) ──
+  function deal(seed) {
+    var suits = suitMode === 0 ? [0] : suitMode === 1 ? [0, 1] : [0, 1, 2, 3];
+    var deck = [], copies = 8 / suits.length, k, i, j, tmp;
+    for (k = 0; k < copies; k++) suits.forEach(function (s) {
+      for (var r = 1; r <= 13; r++) deck.push({ r: r, s: s, up: false });
+    });
+    var rand = seed ? rng(seed) : Math.random;
+    for (i = deck.length - 1; i > 0; i--) { j = Math.floor(rand() * (i + 1)); tmp = deck[i]; deck[i] = deck[j]; deck[j] = tmp; }
+    cols = Array.from({ length: 10 }, function () { return []; });
+    for (i = 0; i < 54; i++) cols[i % 10].push(deck.pop());
+    cols.forEach(function (c) { c[c.length - 1].up = true; });
+    stock = deck; // 50 carte = 5 file
   }
 
-  function start() {
+  function freshStart(mode, countPlayed) {
+    suitMode = mode; store.set('suits', mode);
     deal();
-    done = 0; score = 500; moves = 0; history = []; time = 0; won = false;
-    drag = null; hint = null; flying = [];
-    layout();
+    doneSuits = []; score = 500; moves = 0; history = []; time = 0; won = false;
+    drag = null; flying = []; particles = []; hintMark = null; selection = null;
+    suppressSave = false;
+    if (countPlayed) store.set('played', (store.get('played', 0) || 0) + 1);
+    enterGame(); save();
+    announce(SUITS_LABEL[mode] + ' game dealt. Ten columns, five rows in the stock.');
   }
 
-  // ── REGOLE ──────────────────────────────────────
-  // indice dal quale la colonna è una sequenza dello stesso seme in ordine
+  function enterGame() {
+    state = 'playing';
+    startEl.classList.add('hidden'); overlayEl.classList.add('hidden');
+    hudEl.classList.remove('hidden'); cornerEl.classList.remove('hidden'); barEl.classList.remove('hidden');
+    cursor = { col: 0, idx: Math.max(0, cols[0].length - 1) };
+    layout(); updateHud();
+  }
+
+  // ── Continue: salvataggio automatico (con gli ultimi 30 undo) ──
+  function packState(c, st, ds, sc, mv) {
+    var pack = function (x) { return [x.r, x.s, x.up ? 1 : 0]; };
+    return { cols: c.map(function (col) { return col.map(pack); }), stock: st.map(pack), doneSuits: ds.slice(), score: sc, moves: mv };
+  }
+  function save() {
+    if (suppressSave || !cols || won) return;
+    var cur = packState(cols, stock, doneSuits, score, moves);
+    cur.mode = suitMode; cur.time = Math.floor(time);
+    cur.history = history.slice(-30).map(function (h) { return packState(h.cols, h.stock, h.doneSuits, h.score, h.moves); });
+    store.set('save', cur);
+  }
+  function unpack(p) {
+    var un = function (a) { return { r: a[0], s: a[1], up: !!a[2] }; };
+    return { cols: p.cols.map(function (col) { return col.map(un); }), stock: p.stock.map(un), doneSuits: (p.doneSuits || []).slice(), score: p.score, moves: p.moves };
+  }
+  function loadSave() {
+    var sv = store.get('save', null);
+    if (!sv || !sv.cols || sv.cols.length !== 10 || !sv.stock) return null;
+    var total = sv.stock.length + (sv.doneSuits || []).length * 13 +
+      sv.cols.reduce(function (a, c) { return a + c.length; }, 0);
+    return total === 104 ? sv : null;
+  }
+  function continueGame() {
+    var sv = loadSave(); if (!sv) return;
+    suitMode = sv.mode || 0;
+    var cur = unpack(sv);
+    cols = cur.cols; stock = cur.stock; doneSuits = cur.doneSuits; score = cur.score; moves = cur.moves;
+    time = sv.time || 0; won = false;
+    history = (sv.history || []).map(unpack);
+    drag = null; flying = []; particles = []; hintMark = null; selection = null;
+    suppressSave = false;
+    enterGame();
+    announce('Continued your ' + SUITS_LABEL[suitMode] + ' game: score ' + score + ', ' + moves + ' moves, ' + doneSuits.length + ' of 8 runs done.');
+  }
+
+  // ── regole (originali) ──
   function runStart(col) {
-    let i = col.length - 1;
+    var i = col.length - 1;
     if (i < 0) return -1;
     while (i > 0 && col[i - 1].up && col[i - 1].s === col[i].s && col[i - 1].r === col[i].r + 1) i--;
     return i;
   }
-  const canPick = (ci, idx) => cols[ci][idx] && cols[ci][idx].up && idx >= runStart(cols[ci]);
-  function canDrop(ci, card) { const col = cols[ci]; return !col.length || col[col.length - 1].r === card.r + 1; }
+  var canPick = function (ci, idx) { return !!(cols[ci][idx] && cols[ci][idx].up && idx >= runStart(cols[ci])); };
+  function canDrop(ci, card) { var col = cols[ci]; return !col.length || col[col.length - 1].r === card.r + 1; }
 
-  function snapshot() { return { cols: cols.map(c => c.map(x => ({ ...x }))), stock: stock.map(x => ({ ...x })), done, score, moves }; }
-  function restore(s) { cols = s.cols; stock = s.stock; done = s.done; score = s.score; moves = s.moves; }
+  function snapshot() {
+    return {
+      cols: cols.map(function (c) { return c.map(function (x) { return { r: x.r, s: x.s, up: x.up }; }); }),
+      stock: stock.map(function (x) { return { r: x.r, s: x.s, up: x.up }; }),
+      doneSuits: doneSuits.slice(), score: score, moves: moves
+    };
+  }
+  function restore(s) { cols = s.cols; stock = s.stock; doneSuits = s.doneSuits; score = s.score; moves = s.moves; }
 
   function move(from, idx, to) {
     history.push(snapshot());
-    const run = cols[from].splice(idx);
-    cols[to].push(...run);
-    const top = cols[from][cols[from].length - 1];
-    if (top && !top.up) { top.up = true; sfx.tone(700, 0.05, 'sine', 0.08, null, 0.05); }
+    var run = cols[from].splice(idx);
+    cols[to].push.apply(cols[to], run);
+    var top = cols[from][cols[from].length - 1], flipped = false;
+    if (top && !top.up) { top.up = true; flipped = true; tone(700, 0.05, 'sine', 0.07, 880); }
     score--; moves++;
-    sfx.tone(440 + run.length * 20, 0.05, 'triangle', 0.1);
-    checkComplete(to);
-    hint = null;
+    tone(440 + run.length * 20, 0.05, 'triangle', 0.09);
+    hintMark = null; selection = null;
+    var completed = checkComplete(to);
+    updateHud(); save();
+    if (!won) {
+      announce(cardName(run[0]) + ' moved to column ' + (to + 1) +
+        (flipped ? ', turning over the ' + cardName(top) : '') +
+        (completed ? '. Run complete: ' + doneSuits.length + ' of 8.' : '.'));
+      scheduleStuckCheck();
+    }
   }
 
   function checkComplete(ci) {
-    const col = cols[ci];
-    if (col.length < 13) return;
-    const tail = col.slice(-13);
-    for (let i = 0; i < 13; i++) if (!tail[i].up || tail[i].s !== tail[0].s || tail[i].r !== 13 - i) return;
-    const p = cardPos(ci, col.length - 1);
+    var col = cols[ci];
+    if (col.length < 13) return false;
+    var tail = col.slice(-13), i;
+    for (i = 0; i < 13; i++) if (!tail[i].up || tail[i].s !== tail[0].s || tail[i].r !== 13 - i) return false;
+    var p = cardPos(ci, col.length - 1);
     col.splice(-13);
-    done++; score += 100;
-    const top = col[col.length - 1];
+    doneSuits.push(tail[0].s); score += 100;
+    var top = col[col.length - 1];
     if (top && !top.up) top.up = true;
-    for (let i = 0; i < 13; i++) flying.push({ card: tail[12 - i], x: p.x, y: p.y, tx: foundX(done - 1), ty: geo.top - geo.ch - 10, t: -i * 0.04 });
-    PP.burst(p.x + geo.cw / 2, p.y + geo.ch / 2, ['#f2b632', '#fff', '#7de0b0'], 30, 260, 4, 0.9, 200);
-    sfx.chord([523, 659, 784, 1047], 0.25, 'triangle', 0.12, 0.06);
-    if (done === 8) win();
+    if (!reduced) {
+      for (i = 0; i < 13; i++) flying.push({ card: tail[12 - i], x: p.x, y: p.y, tx: foundX(doneSuits.length - 1), ty: geo.rowY, t: -i * 0.05 });
+      burst(p.x + geo.cw / 2, p.y + geo.ch / 2, 30);
+    }
+    [523, 659, 784].forEach(function (f, k) { setTimeout(function () { tone(f, 0.18, 'triangle', 0.1); }, k * 70); });
+    if (doneSuits.length === 8) win();
+    return true;
+  }
+  function burst(x, y, n) {
+    for (var i = 0; i < n; i++) particles.push({
+      x: x, y: y, vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 320 - 40,
+      life: 0.9 + Math.random() * 0.6, col: ['#f2b632', '#ffffff', '#7de0b0', '#ff6b8b'][i % 4]
+    });
   }
 
   function dealStock() {
-    if (!stock.length) return;
-    if (cols.some(c => !c.length)) { PP.floatText('Fill every column first', PP.W / 2, geo.top + geo.ch, '#ffd98a', 16); sfx.tone(170, 0.1, 'square', 0.06); return; }
+    if (state !== 'playing' || won) return;
+    if (!stock.length) { showMsg('The stock is empty: no more rows to deal.'); tone(170, 0.08, 'square', 0.05); return; }
+    var emptyAt = cols.findIndex(function (c) { return !c.length; });
+    if (emptyAt >= 0) {
+      showMsg('Fill every column first: column ' + (emptyAt + 1) + ' is empty.');
+      tone(170, 0.08, 'square', 0.05); return;
+    }
     history.push(snapshot());
-    for (let i = 0; i < 10; i++) { const c = stock.pop(); c.up = true; cols[i].push(c); }
+    for (var i = 0; i < 10; i++) { var c = stock.pop(); c.up = true; cols[i].push(c); }
     score--; moves++;
-    sfx.noise(0.2, 0.12, 3000);
-    for (let i = 0; i < 10; i++) checkComplete(i);
-    hint = null;
+    noise(0.18, 0.1);
+    hintMark = null; selection = null;
+    var doneBefore = doneSuits.length;
+    for (i = 0; i < 10; i++) checkComplete(i);
+    updateHud(); save();
+    if (!won) {
+      announce('New row dealt. ' + (stock.length / 10) + ' rows left in the stock.' +
+        (doneSuits.length > doneBefore ? ' Run complete: ' + doneSuits.length + ' of 8.' : ''));
+      scheduleStuckCheck();
+    }
   }
 
   function undo() {
-    const s = history.pop();
-    if (!s) return;
-    restore(s); hint = null; score--;
-    sfx.tone(420, 0.08, 'sine', 0.1, 300);
+    var s = history.pop();
+    if (!s) { showMsg('Nothing to undo yet.'); return; }
+    restore(s); hintMark = null; selection = null; flying = []; won = false;
+    score--; // come l'originale: l'undo costa un punto
+    tone(420, 0.08, 'sine', 0.09, 300);
+    if (state === 'over') { overlayEl.classList.add('hidden'); state = 'playing'; }
+    updateHud(); save();
+    announce('Move undone. Score ' + score + ', ' + moves + ' moves.');
   }
 
-  function findHint() {
-    const opts = [];
-    for (let a = 0; a < 10; a++) {
-      const st = runStart(cols[a]); if (st < 0) continue;
-      for (let idx = st; idx < cols[a].length; idx++) {
-        const card = cols[a][idx];
-        for (let b = 0; b < 10; b++) {
-          if (a === b || !cols[b].length) continue;
-          const t = cols[b][cols[b].length - 1];
-          if (t.r !== card.r + 1) continue;
-          let v = 1;
-          if (t.s === card.s) v += 5;
-          if (idx === 0) v -= 3;                       // svuotare la colonna non conta molto se la carta sotto è già scoperta
-          if (idx > 0 && !cols[a][idx - 1].up) v += 4; // scopre una carta
-          if (idx > 0 && cols[a][idx - 1].up && cols[a][idx - 1].r === card.r + 1 && cols[a][idx - 1].s === card.s) v -= 10; // inutile
-          opts.push({ a, idx, b, v });
+  // ── mosse legali, hint spiegato, stallo ──
+  function legalMoves() {
+    var out = [], a, b, idx;
+    for (a = 0; a < 10; a++) {
+      var st = runStart(cols[a]); if (st < 0) continue;
+      for (idx = st; idx < cols[a].length; idx++) {
+        var card = cols[a][idx], runLen = cols[a].length - idx;
+        for (b = 0; b < 10; b++) {
+          if (a === b || !canDrop(b, card)) continue;
+          var dest = cols[b], t = dest[dest.length - 1];
+          if (!dest.length && idx === 0) continue; // intera colonna in una vuota: inutile
+          var v = 1, why;
+          if (!dest.length) {
+            v = card.r === 13 ? 12 : 7;
+            why = 'move the ' + cardName(card) + ' into the empty column ' + (b + 1);
+          } else {
+            why = 'move the ' + cardName(card) + ' onto the ' + cardName(t);
+            if (t.s === card.s) { v += 6; why += ' (same suit)'; }
+            // la mossa completa una scala K-A?
+            var tailLen = 0, k = dest.length - 1;
+            while (k >= 0 && dest[k].up && dest[k].s === card.s && dest[k].r === card.r + (dest.length - k)) { tailLen++; k--; }
+            if (tailLen + runLen === 13 && card.r - runLen + 1 === 1) { v += 40; why = 'complete the ' + SUIT_NAMES[card.s] + ' run with the ' + cardName(card); }
+          }
+          if (idx > 0 && !cols[a][idx - 1].up) { v += 5; why += ' and turn over a face-down card'; }
+          if (idx > 0 && cols[a][idx - 1].up && cols[a][idx - 1].s === card.s && cols[a][idx - 1].r === card.r + 1) v -= 12; // spezza una sequenza
+          out.push({ a: a, idx: idx, b: b, v: v, why: why });
         }
       }
     }
-    opts.sort((x, y) => y.v - x.v);
-    return opts.find(o => o.v > -5) || null;
+    return out.sort(function (x, y) { return y.v - x.v; });
   }
   function showHint() {
-    const h = findHint();
-    if (h) { hint = h; hintT = 2; sfx.tone(880, 0.1, 'sine', 0.08); }
-    else if (stock.length) { PP.floatText('Deal new cards', PP.W - geo.cw, geo.top - 20, '#ffd98a', 16); }
-    else PP.floatText('No moves left — try Undo', PP.W / 2, PP.H / 2, '#ffd98a', 18);
+    if (state !== 'playing') return;
+    var ms = legalMoves().filter(function (m) { return m.v > -5; });
+    if (ms.length) {
+      var m = ms[0];
+      hintMark = { a: m.a, idx: m.idx, b: m.b, until: performance.now() + 4500 };
+      showMsg('Hint: ' + m.why + '.');
+      announce('Hint: ' + m.why + '.');
+      tone(880, 0.07, 'sine', 0.06);
+    } else if (stock.length && !cols.some(function (c) { return !c.length; })) {
+      showMsg('Hint: no good move — deal a new row from the stock.');
+      announce('Hint: deal a new row from the stock.');
+    } else {
+      showMsg('No moves left — try Undo, or start a new game.');
+      announce('No moves left. Try Undo or a new game.');
+    }
+  }
+  function scheduleStuckCheck() {
+    clearTimeout(stuckTimer);
+    stuckTimer = setTimeout(function () {
+      if (state !== 'playing' || won || drag || suppressSave) return;
+      var canDeal = stock.length > 0 && !cols.some(function (c) { return !c.length; });
+      if (!canDeal && !legalMoves().length) {
+        state = 'over';
+        showPanel('No moves left',
+          SUITS_LABEL[suitMode] + ' · Score ' + score + ' · ' + moves + ' moves · ' + doneSuits.length + '/8 runs\nUndo a few moves and try another path, or start again.',
+          'Undo a move', undo, 'New game', function () { freshStart(suitMode, true); });
+        announce('No moves left. Undo or start a new game.');
+      }
+    }, 650);
   }
 
   function win() {
-    won = true;
-    const b = store.get(bestKey(), 0);
-    const rec = score > b;
+    won = true; state = 'over';
+    store.del('save');
+    store.set('wins', (store.get('wins', 0) || 0) + 1);
+    var b = store.get(bestKey(), 0), rec = score > b;
     if (rec) store.set(bestKey(), score);
-    sfx.win();
-    PP.burst(PP.W / 2, PP.H / 2, ['#f2b632', '#fff', '#7de0b0', '#ff6b8b'], 70, 450, 5, 1.6, 300);
-    PP.game.overDelay = 1600;
-    PP.over(rec ? 'New best score!' : 'You won!', `${SUITS[suitMode]} · Score ${score} · ${moves} moves · ${fmt(time)}\nBest: ${Math.max(score, b)}`);
+    winSound();
+    if (!reduced) burst(W / 2, H / 2, 70);
+    updateHud();
+    setTimeout(function () {
+      showPanel(rec ? 'New best score!' : 'You won!',
+        SUITS_LABEL[suitMode] + ' · Score ' + score + ' · ' + moves + ' moves · ' + fmt(time) + '\nBest score (' + SUITS_LABEL[suitMode] + '): ' + Math.max(score, b),
+        'Play again', function () { freshStart(suitMode, true); }, null, null);
+    }, reduced ? 60 : 1300);
+    announce('You won! Score ' + score + ' in ' + moves + ' moves, ' + fmt(time) + '.');
   }
 
-  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-
-  // ── GEOMETRIA ───────────────────────────────────
+  // ── geometria ──
   function layout() {
-    const pad = 8;
-    const cw = Math.min((PP.W - pad * 2) / 10.5, (PP.H - 110) / 6.2, 100);
-    const ch = cw * 1.4;
-    const gap = (PP.W - pad * 2 - cw * 10) / 9;
-    geo = { cw, ch, gap, x0: pad, top: 62 + ch + 12 };
+    var pad = 8;
+    var cw = Math.min((W - pad * 2) / 10.4, (H - 165) / 4.7, 104);
+    cw = Math.max(24, cw);
+    var ch = cw * 1.4;
+    var gap = Math.min((W - pad * 2 - cw * 10) / 9, cw * 0.16);
+    var rowY = W < 560 ? 64 : 58;
+    geo = { cw: cw, ch: ch, gap: gap, x0: (W - cw * 10 - gap * 9) / 2, rowY: rowY, top: rowY + ch + 14 };
   }
-  const colX = i => geo.x0 + i * (geo.cw + geo.gap);
-  const foundX = k => geo.x0 + k * (geo.cw * 0.36);
+  var colX = function (i) { return geo.x0 + i * (geo.cw + geo.gap); };
+  var foundX = function (k) { return geo.x0 + k * geo.cw * 0.36; };
+  var stockX = function () { return colX(9); };
   function offsets(col) {
-    // passi verticali: compressi se la colonna non entra
-    const avail = PP.H - geo.top - geo.ch - 10;
-    let down = geo.ch * 0.12, up = geo.ch * 0.27;
-    const nd = col.filter(c => !c.up).length, nu = col.length - nd;
-    const need = nd * down + Math.max(0, nu - 1) * up;
-    if (need > avail && need > 0) { const k = avail / need; down *= Math.max(0.5, k); up = Math.max(geo.ch * 0.1, (avail - nd * down) / Math.max(1, nu - 1)); }
-    return { down, up };
+    // passi verticali compressi finché la colonna entra davvero:
+    // prima il minimo fisso poteva far uscire le ultime carte dal basso
+    var avail = Math.max(40, H - 80 - geo.top - geo.ch);
+    var down = Math.min(geo.ch * 0.22, Math.max(geo.ch * 0.12, avail / 40));
+    var up = Math.min(geo.ch * 0.6, Math.max(geo.ch * 0.27, avail / 14)); // in portrait le sequenze si allargano
+    var nd = col.filter(function (c) { return !c.up; }).length, nu = col.length - nd;
+    var need = nd * down + Math.max(0, nu - 1) * up;
+    if (need > avail && need > 0) {
+      var k = avail / need;
+      down = Math.max(2.5, down * k); up = Math.max(6, up * k);
+      need = nd * down + Math.max(0, nu - 1) * up;
+      if (need > avail && nu > 1) up = Math.max(2.5, (avail - nd * down) / (nu - 1));
+      need = nd * down + Math.max(0, nu - 1) * up;
+      if (need > avail && nd > 0) down = Math.max(1, (avail - Math.max(0, nu - 1) * up) / nd);
+    }
+    return { down: down, up: up };
   }
   function cardPos(ci, idx) {
-    const col = cols[ci], o = offsets(col);
-    let y = geo.top;
-    for (let i = 0; i < idx; i++) y += col[i].up ? o.up : o.down;
-    return { x: colX(ci), y };
+    var col = cols[ci], o = offsets(col), y = geo.top;
+    for (var i = 0; i < idx; i++) y += col[i].up ? o.up : o.down;
+    return { x: colX(ci), y: y };
   }
-
-  // ── AGGIORNAMENTO E DISEGNO ─────────────────────
-  function update(dt) {
-    if (!won) time += dt;
-    hintT = Math.max(0, hintT - dt); if (!hintT) hint = null;
-    for (const f of flying) f.t += dt * 2.5;
-    flying = flying.filter(f => f.t < 1);
-  }
-
-  function draw(ctx, W, H) {
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     layout();
-    const g = ctx.createRadialGradient(W / 2, H * 0.4, 20, W / 2, H / 2, Math.max(W, H) * 0.8);
-    g.addColorStop(0, '#1a6b4a'); g.addColorStop(1, '#083020');
+  }
+  window.addEventListener('resize', resize);
+
+  // ── disegno ──
+  function outline(x, y, w, h, col, dash) {
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(x - 3, y - 3, w + 6, h + 6, geo.cw * 0.11);
+    ctx.lineWidth = 3; ctx.strokeStyle = col;
+    if (dash) ctx.setLineDash([7, 5]);
+    ctx.stroke(); ctx.restore();
+  }
+  function draw() {
+    var light = document.documentElement.getAttribute('data-theme') === 'light';
+    var g = ctx.createRadialGradient(W / 2, H * 0.38, 20, W / 2, H / 2, Math.max(W, H) * 0.85);
+    if (light) { g.addColorStop(0, '#2e8a63'); g.addColorStop(1, '#17684a'); }
+    else { g.addColorStop(0, '#1a6b4a'); g.addColorStop(1, '#083020'); }
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     if (!cols) return;
-    const { cw, ch } = geo;
-    const rowY = geo.top - ch - 10;
-    // scale completate
-    for (let k = 0; k < 8; k++) {
-      if (k < done) C.face(ctx, foundX(k), rowY, cw, ch, { r: 13, s: k % (suitMode === 0 ? 1 : suitMode === 1 ? 2 : 4) });
-      else if (k === done) C.slot(ctx, foundX(k), rowY, cw, ch, 'K');
+    layout();
+    var cw = geo.cw, ch = geo.ch, i, k;
+    // scale completate (col seme vero della scala)
+    for (k = 0; k < 8; k++) {
+      if (k < doneSuits.length) C.face(ctx, foundX(k), geo.rowY, cw, ch, { r: 13, s: doneSuits[k] });
+      else if (k === doneSuits.length) C.slot(ctx, foundX(k), geo.rowY, cw, ch, 'K');
     }
-    // mazzo
-    const sx = W - geo.x0 - cw;
-    const piles = Math.ceil(stock.length / 10);
-    for (let k = 0; k < piles; k++) C.back(ctx, sx - k * cw * 0.18, rowY, cw, ch, '#c0392b');
-    if (!piles) C.slot(ctx, sx, rowY, cw, ch, '');
-    if (piles) PP.text(`${piles}`, sx + cw / 2, rowY + ch + 1, 11, 'rgba(255,255,255,.7)', 'center', 700, 'top');
+    // stock
+    var sx = stockX(), piles = Math.ceil(stock.length / 10);
+    for (k = piles - 1; k >= 0; k--) C.back(ctx, sx - k * cw * 0.18, geo.rowY, cw, ch, '#c0392b');
+    if (!piles) C.slot(ctx, sx, geo.rowY, cw, ch, '');
+    if (piles) {
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(piles + (piles === 1 ? ' row' : ' rows'), sx + cw / 2, geo.rowY + ch + 2);
+    }
     // colonne
-    for (let i = 0; i < 10; i++) {
-      const col = cols[i];
+    for (i = 0; i < 10; i++) {
+      var col = cols[i];
       if (!col.length) C.slot(ctx, colX(i), geo.top, cw, ch, null);
-      const o = offsets(col);
-      let y = geo.top;
-      for (let k = 0; k < col.length; k++) {
-        const card = col[k];
+      var o = offsets(col), y = geo.top;
+      for (k = 0; k < col.length; k++) {
         if (drag && drag.from === i && k >= drag.idx) break;
-        const hl = hint && ((hint.a === i && k >= hint.idx) || (hint.b === i && k === col.length - 1)) ? 'hint' : null;
-        if (card.up) C.face(ctx, colX(i), y, cw, ch, card, hl); else C.back(ctx, colX(i), y, cw, ch, '#c0392b');
-        y += card.up ? o.up : o.down;
+        if (col[k].up) C.face(ctx, colX(i), y, cw, ch, col[k]); else C.back(ctx, colX(i), y, cw, ch, '#c0392b');
+        y += col[k].up ? o.up : o.down;
       }
     }
-    // carte che volano alla pila completata
-    for (const f of flying) {
-      const t = PP.easeInOut(clamp(f.t, 0, 1));
-      C.face(ctx, PP.lerp(f.x, f.tx, t), PP.lerp(f.y, f.ty, t) - Math.sin(t * Math.PI) * 60, cw, ch, f.card);
+    // evidenze: hint, selezione tastiera, cursore, bersaglio drag
+    if (hintMark && performance.now() < hintMark.until) {
+      var hp = cardPos(hintMark.a, hintMark.idx);
+      outline(hp.x, hp.y, cw, ch, '#2fd47a');
+      var dp = cols[hintMark.b].length ? cardPos(hintMark.b, cols[hintMark.b].length - 1) : { x: colX(hintMark.b), y: geo.top };
+      outline(dp.x, dp.y, cw, ch, '#ffd54a', true);
     }
-    // carte trascinate
+    if (selection) { var sp = cardPos(selection.col, selection.idx); outline(sp.x, sp.y, cw, ch, '#ffb400'); }
+    if (kbActive && state === 'playing') {
+      var ci = clamp(cursor.col, 0, 9);
+      var rp = cols[ci].length ? cardPos(ci, clamp(cursor.idx, 0, cols[ci].length - 1)) : { x: colX(ci), y: geo.top };
+      outline(rp.x, rp.y, cw, ch, '#ffffff');
+    }
     if (drag && drag.moved) {
-      const run = cols[drag.from].slice(drag.idx);
-      const o = offsets(cols[drag.from]);
-      run.forEach((c, k) => C.face(ctx, drag.x - drag.dx, drag.y - drag.dy + k * Math.max(o.up, ch * 0.22), cw, ch, c, k === 0 ? 'sel' : null));
+      var tgt = dropColumn(drag);
+      if (tgt >= 0 && tgt !== drag.from) {
+        var tp = cols[tgt].length ? cardPos(tgt, cols[tgt].length - 1) : { x: colX(tgt), y: geo.top };
+        outline(tp.x, tp.y, cw, ch, canDrop(tgt, cols[drag.from][drag.idx]) ? '#2fd47a' : '#ff6b6b', true);
+      }
+      var run = cols[drag.from].slice(drag.idx), oo = offsets(cols[drag.from]);
+      run.forEach(function (c, idx) {
+        C.face(ctx, drag.x - drag.dx, drag.y - drag.dy + idx * Math.max(oo.up, ch * 0.22), cw, ch, c, idx === 0 ? 'sel' : null);
+      });
     }
-    PP.drawFx();
-    // barra superiore
-    PP.text(`Score ${score}`, 12, 22, 15, '#fff', 'left', 800);
-    PP.text(`${moves} moves · ${fmt(time)}`, 12, 42, 11, 'rgba(255,255,255,.7)', 'left', 600);
-    btns = [];
-    const bw = Math.min(70, (W - 250) / 2), bh = 40, by = 10;
-    const bx = Math.max(120, W / 2 - bw - 4);
-    if (bw >= 50) {
-      btns.push({ n: 'Undo', x: bx, y: by, w: bw, h: bh }, { n: 'Hint', x: bx + bw + 8, y: by, w: bw, h: bh });
-      for (const b of btns) { PP.rr(b.x, b.y, b.w, b.h, 10); ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(); PP.text(b.n, b.x + b.w / 2, b.y + b.h / 2 + 1, 13, b.n === 'Undo' && !history.length ? 'rgba(255,255,255,.35)' : '#fff', 'center', 700); }
-    }
+    flying.forEach(function (f) {
+      var t = clamp(f.t, 0, 1), e = t * t * (3 - 2 * t);
+      C.face(ctx, f.x + (f.tx - f.x) * e, f.y + (f.ty - f.y) * e - Math.sin(e * Math.PI) * 50, cw, ch, f.card);
+    });
+    particles.forEach(function (pt) {
+      ctx.save(); ctx.globalAlpha = clamp(pt.life, 0, 1);
+      ctx.fillStyle = pt.col; ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    });
   }
 
-  // ── INPUT ───────────────────────────────────────
+  var lastT = 0;
+  function loop(t) {
+    requestAnimationFrame(loop);
+    var dt = Math.min(0.05, (t - lastT) / 1000 || 0); lastT = t;
+    if (state === 'playing' && !won) {
+      time += dt;
+      if (Math.floor(time) !== loop._sec) { loop._sec = Math.floor(time); updateHud(); if (Math.floor(time) % 5 === 0) save(); }
+    }
+    flying.forEach(function (f) { f.t += dt * 2.2; });
+    flying = flying.filter(function (f) { return f.t < 1; });
+    particles.forEach(function (pt) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 520 * dt; pt.life -= dt; });
+    particles = particles.filter(function (pt) { return pt.life > 0; });
+    draw();
+  }
+
+  // ── input puntatore ──
   function hitCard(p) {
-    for (let i = 0; i < 10; i++) {
-      if (p.x < colX(i) || p.x > colX(i) + geo.cw) continue;
-      const col = cols[i];
-      for (let k = col.length - 1; k >= 0; k--) {
-        const pos = cardPos(i, k);
-        const h = k === col.length - 1 ? geo.ch : (col[k].up ? offsets(col).up : offsets(col).down);
-        if (p.y >= pos.y && p.y <= pos.y + Math.max(h, 1)) return { ci: i, idx: k, pos };
+    for (var i = 0; i < 10; i++) {
+      if (p.x < colX(i) - geo.gap / 2 || p.x > colX(i) + geo.cw + geo.gap / 2) continue;
+      var col = cols[i], o = offsets(col);
+      for (var k = col.length - 1; k >= 0; k--) {
+        var pos = cardPos(i, k);
+        var h = k === col.length - 1 ? geo.ch : (col[k].up ? o.up : o.down);
+        if (p.y >= pos.y && p.y <= pos.y + Math.max(h, 6)) return { ci: i, idx: k, pos: pos };
       }
       if (!col.length && p.y >= geo.top && p.y <= geo.top + geo.ch) return { ci: i, idx: -1 };
       return { ci: i, idx: -2 };
     }
     return null;
   }
-  function pointerDown(p) {
-    for (const b of btns) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { if (b.n === 'Undo') undo(); else showHint(); return; }
-    const rowY = geo.top - geo.ch - 10, sx = PP.W - geo.x0 - geo.cw;
-    if (p.y >= rowY && p.y <= rowY + geo.ch && p.x >= sx - geo.cw * 0.9) { dealStock(); return; }
-    const h = hitCard(p);
+  function dropColumn(d) {
+    var cx = d.x - d.dx + geo.cw / 2, cy = d.y - d.dy + geo.ch / 2;
+    if (cy < geo.top - geo.ch * 0.6) return -1;
+    var best = -1, bd = Infinity;
+    for (var i = 0; i < 10; i++) { var dd = Math.abs(colX(i) + geo.cw / 2 - cx); if (dd < bd) { bd = dd; best = i; } }
+    return bd < geo.cw ? best : -1;
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    if (state !== 'playing' || drag) return;
+    kbActive = false;
+    var p = { x: e.clientX, y: e.clientY };
+    // stock: rettangolo preciso (prima bastava toccare in alto a destra)
+    if (p.y >= geo.rowY - 4 && p.y <= geo.rowY + geo.ch + 4 && p.x >= stockX() - geo.cw * 0.85 && p.x <= stockX() + geo.cw + 4) { dealStock(); return; }
+    var h = hitCard(p);
     if (!h || h.idx < 0) return;
-    if (!canPick(h.ci, h.idx)) { sfx.tone(170, 0.06, 'square', 0.05); return; }
-    drag = { from: h.ci, idx: h.idx, x: p.x, y: p.y, dx: p.x - h.pos.x, dy: p.y - h.pos.y, sx: p.x, sy: p.y, moved: false };
-  }
-  function pointerMove(p) {
-    if (!drag) return;
-    drag.x = p.x; drag.y = p.y;
-    if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 8) drag.moved = true;
-  }
-  function pointerUp(p) {
-    if (!drag) return;
-    const d = drag; drag = null;
-    const card = cols[d.from][d.idx];
+    var card = cols[h.ci][h.idx];
+    if (!card.up) { showMsg('That card is face down: move the cards on top of it to turn it over.'); tone(170, 0.06, 'square', 0.04); return; }
+    if (!canPick(h.ci, h.idx)) {
+      showMsg('Only same-suit runs move together: the ' + cardName(card) + ' is buried under other suits.');
+      tone(170, 0.06, 'square', 0.04); return;
+    }
+    drag = { from: h.ci, idx: h.idx, x: p.x, y: p.y, dx: p.x - h.pos.x, dy: p.y - h.pos.y, sx: p.x, sy: p.y, moved: false, id: e.pointerId };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ok */ }
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 8) drag.moved = true;
+  });
+  function endDrag(e, cancelled) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var d = drag; drag = null;
+    if (cancelled || state !== 'playing') return;
+    var card = cols[d.from][d.idx];
     if (!d.moved) {
-      // tocco: va nella colonna migliore
-      let best = -1, bv = -1;
-      for (let b = 0; b < 10; b++) {
-        if (b === d.from || !canDrop(b, card)) continue;
-        const col = cols[b];
-        const v = !col.length ? 1 : col[col.length - 1].s === card.s ? 3 : 2;
-        if (v > bv) { bv = v; best = b; }
-      }
-      if (best >= 0) move(d.from, d.idx, best); else sfx.tone(170, 0.06, 'square', 0.05);
+      // tocco: colonna migliore secondo la stessa valutazione dell'hint
+      var ms = legalMoves().filter(function (m) { return m.a === d.from && m.idx === d.idx && m.v > -5; });
+      if (ms.length) move(d.from, d.idx, ms[0].b);
+      else { tone(170, 0.06, 'square', 0.04); showMsg('No good move for the ' + cardName(card) + ' right now. Drag it somewhere, or tap Hint.'); }
       return;
     }
-    // rilascio: la colonna sotto il centro delle carte trascinate
-    const cx = p.x - d.dx + geo.cw / 2;
-    let target = -1, bd = Infinity;
-    for (let b = 0; b < 10; b++) { const dd = Math.abs(colX(b) + geo.cw / 2 - cx); if (dd < bd) { bd = dd; target = b; } }
-    if (target >= 0 && target !== d.from && bd < geo.cw && canDrop(target, card)) move(d.from, d.idx, target);
-    else sfx.tone(200, 0.05, 'sine', 0.05);
+    var tgt = dropColumn(d);
+    if (tgt >= 0 && tgt !== d.from && canDrop(tgt, card)) move(d.from, d.idx, tgt);
+    else if (tgt >= 0 && tgt !== d.from && cols[tgt].length) {
+      var t = cols[tgt][cols[tgt].length - 1];
+      showMsg('The ' + cardName(card) + ' cannot go on the ' + cardName(t) + ': it needs a ' + RANK_NAMES[card.r + 1] + ' or an empty column.');
+      tone(200, 0.05, 'sine', 0.04);
+    } else tone(200, 0.05, 'sine', 0.04);
   }
-  function keyDown(code) { if (code === 'KeyZ' || code === 'Backspace') undo(); if (code === 'KeyH') showHint(); if (code === 'KeyD' || code === 'Space') dealStock(); }
+  canvas.addEventListener('pointerup', function (e) { endDrag(e, false); });
+  canvas.addEventListener('pointercancel', function (e) { endDrag(e, true); });
 
-  function demo(n) {
-    suitMode = [0, 1, 2, 0][n];
-    start();
-    // gioca automaticamente un po' di mosse dai suggerimenti
-    const steps = [0, 30, 45, 18][n];
-    for (let k = 0; k < steps; k++) { const h = findHint(); if (h) move(h.a, h.idx, h.b); else if (stock.length && !cols.some(c => !c.length)) dealStock(); else break; }
-    flying = []; time = [0, 184, 371, 95][n];
-    if (n === 1) { const h = findHint(); if (h) { hint = h; hintT = 99; } }
-    if (n === 3) { done = 2; }
-    PP.clearFx();
+  // ── tastiera ──
+  function describeCursor() {
+    var i = clamp(cursor.col, 0, 9), col = cols[i];
+    if (!col.length) return 'Empty column ' + (i + 1);
+    var k = clamp(cursor.idx, 0, col.length - 1), c = col[k];
+    return (c.up ? cardName(c) : 'Face-down card') + ', column ' + (i + 1) + (canPick(i, k) ? '' : ', cannot move yet');
   }
-
-  function icon(c, S) {
-    const g = c.createRadialGradient(S / 2, S / 2, 10, S / 2, S / 2, S * 0.7);
-    g.addColorStop(0, '#1f7a54'); g.addColorStop(1, '#083020');
-    c.fillStyle = g; c.fillRect(0, 0, S, S);
-    const w = S * 0.3, h = w * 1.4;
-    C.face(c, S * 0.2, S * 0.2, w, h, { r: 13, s: 0 });
-    C.face(c, S * 0.35, S * 0.3, w, h, { r: 12, s: 0 });
-    C.face(c, S * 0.5, S * 0.4, w, h, { r: 11, s: 0 });
-    // ragnetto stilizzato
-    c.strokeStyle = '#1c1f2b'; c.lineWidth = S * 0.012;
-    const sx = S * 0.73, sy = S * 0.3;
-    for (let i = 0; i < 4; i++) for (const sg of [-1, 1]) { c.beginPath(); c.moveTo(sx, sy); c.quadraticCurveTo(sx + sg * S * 0.06, sy - S * 0.04 + i * S * 0.025, sx + sg * S * 0.1, sy + S * 0.01 + i * S * 0.03); c.stroke(); }
-    c.fillStyle = '#1c1f2b'; c.beginPath(); c.ellipse(sx, sy, S * 0.035, S * 0.045, 0, 0, 7); c.fill();
-  }
-
-  PP.run({
-    id: GAME_ID,
-    title: 'Spider Solitaire',
-    intro: 'Build runs from King to Ace in the same suit to clear them.\nDrag cards or tap to move them. Tap the deck to deal a new row.',
-    choices: () => [{ label: 'Difficulty', options: SUITS, value: suitMode, onChange: i => { suitMode = i; store.set('suits', i); PP.showMain(); } }],
-    bestText: () => { const b = store.get(bestKey(), 0); return b ? `Best score (${SUITS[suitMode]}): ${b}` : ''; },
-    pauseText: () => `Score ${score} · ${moves} moves`,
-    init() { suitMode = store.get('suits', 0); },
-    start, update, draw, pointerDown, pointerMove, pointerUp, keyDown, demo, icon,
+  document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || state === 'menu') return;
+    if (e.code === 'KeyM') { toggleSound(); return; }
+    if (state === 'paused') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
+    if (state !== 'playing') return;
+    kbActive = true;
+    var handled = true;
+    if (e.code === 'Escape') { if (selection) { selection = null; announce('Selection cancelled.'); } else pause(); }
+    else if (e.code === 'KeyP') pause();
+    else if (e.code === 'KeyZ' || e.code === 'Backspace') undo();
+    else if (e.code === 'KeyH') showHint();
+    else if (e.code === 'KeyD') dealStock();
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      cursor.col = (cursor.col + (e.code === 'ArrowLeft' ? 9 : 1)) % 10;
+      cursor.idx = Math.max(0, cols[cursor.col].length - 1);
+      announce(describeCursor());
+    } else if (e.code === 'ArrowUp') {
+      if (cursor.idx > 0) cursor.idx--;
+      announce(describeCursor());
+    } else if (e.code === 'ArrowDown') {
+      if (cursor.idx < cols[cursor.col].length - 1) cursor.idx++;
+      announce(describeCursor());
+    } else if (e.code === 'Enter' || e.code === 'Space') {
+      if (tag === 'BUTTON') handled = false;
+      else if (!selection) {
+        var i = cursor.col, k = clamp(cursor.idx, 0, cols[i].length - 1);
+        if (!cols[i].length) showMsg('That column is empty: nothing to pick up.');
+        else if (!cols[i][k].up) showMsg('That card is face down.');
+        else if (!canPick(i, k)) showMsg('Only same-suit runs move together: that card is buried under other suits.');
+        else { selection = { col: i, idx: k }; announce('Picked up the ' + cardName(cols[i][k]) + '. Move to a column and press Enter.'); tone(620, 0.05, 'triangle', 0.06); }
+      } else {
+        var card = cols[selection.col][selection.idx];
+        if (cursor.col === selection.col) { selection = null; announce('Selection cancelled.'); }
+        else if (canDrop(cursor.col, card)) { var from = selection.col, idx = selection.idx; selection = null; move(from, idx, cursor.col); cursor.idx = Math.max(0, cols[cursor.col].length - 1); }
+        else if (cols[cursor.col].length) {
+          var t = cols[cursor.col][cols[cursor.col].length - 1];
+          showMsg('The ' + cardName(card) + ' cannot go on the ' + cardName(t) + ': it needs a ' + RANK_NAMES[card.r + 1] + ' or an empty column.');
+        }
+      }
+    } else handled = false;
+    if (handled) e.preventDefault();
   });
+
+  // ── HUD / messaggi / pannelli ──
+  function updateHud() {
+    if (!cols) return;
+    $('hud-score').textContent = 'Score ' + score;
+    $('hud-moves').textContent = moves + (moves === 1 ? ' move · ' : ' moves · ') + fmt(time);
+    $('hud-runs').textContent = doneSuits.length + '/8 runs';
+    $('btn-undo').disabled = !history.length;
+    $('btn-deal').disabled = !stock.length;
+  }
+  function showMsg(text) {
+    msgEl.textContent = text; msgEl.classList.remove('hidden');
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { msgEl.classList.add('hidden'); }, 3400);
+  }
+  function announce(text) { srEl.textContent = text; }
+  var panelCb = {};
+  function showPanel(eyebrow, text, primaryLabel, primaryCb, secondaryLabel, secondaryCb) {
+    $('ov-title').textContent = eyebrow;
+    $('ov-text').textContent = text;
+    var bp = $('ov-primary'), bs = $('ov-secondary');
+    bp.textContent = primaryLabel; panelCb.primary = primaryCb;
+    if (secondaryLabel) { bs.textContent = secondaryLabel; bs.classList.remove('hidden'); panelCb.secondary = secondaryCb; }
+    else bs.classList.add('hidden');
+    overlayEl.classList.remove('hidden');
+    bp.focus();
+  }
+  $('ov-primary').addEventListener('click', function () { if (panelCb.primary) panelCb.primary(); });
+  $('ov-secondary').addEventListener('click', function () { if (panelCb.secondary) panelCb.secondary(); });
+  $('ov-menu').addEventListener('click', toMenu);
+
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused'; save();
+    showPanel('Paused', SUITS_LABEL[suitMode] + ' · Score ' + score + ' · ' + moves + ' moves · ' + doneSuits.length + '/8 runs',
+      'Resume', resume, 'New game', function () { freshStart(suitMode, true); });
+  }
+  function resume() { if (state !== 'paused') return; state = 'playing'; overlayEl.classList.add('hidden'); }
+  function toMenu() {
+    save();
+    state = 'menu';
+    overlayEl.classList.add('hidden');
+    hudEl.classList.add('hidden'); cornerEl.classList.add('hidden'); barEl.classList.add('hidden');
+    refreshStart();
+    startEl.classList.remove('hidden');
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'playing') pause(); });
+  window.addEventListener('blur', function () { if (state === 'playing') pause(); });
+
+  function toggleSound() {
+    muted = !muted; store.set('muted', muted); paintSound();
+    if (!muted) tone(660, 0.06, 'triangle', 0.07);
+  }
+  function paintSound() {
+    var b = $('btn-sound');
+    b.setAttribute('aria-pressed', String(!muted));
+    b.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
+  }
+  $('btn-sound').addEventListener('click', function (e) { toggleSound(); e.currentTarget.blur(); });
+  $('btn-pause').addEventListener('click', function (e) { pause(); e.currentTarget.blur(); });
+  $('btn-undo').addEventListener('click', function (e) { undo(); e.currentTarget.blur(); });
+  $('btn-hint').addEventListener('click', function (e) { showHint(); e.currentTarget.blur(); });
+  $('btn-deal').addEventListener('click', function (e) { dealStock(); e.currentTarget.blur(); });
+  $('btn-new').addEventListener('click', function (e) { freshStart(suitMode, true); e.currentTarget.blur(); });
+
+  // ── schermata iniziale ──
+  function bestText(mode) {
+    var b = store.get('best-' + mode, 0);
+    return b ? ' Best score: ' + b + '.' : '';
+  }
+  function refreshStart() {
+    var sv = loadSave();
+    if (sv && sv.moves > 0) {
+      $('card1-title').textContent = 'Continue';
+      $('card1-text').textContent = 'Your ' + SUITS_LABEL[sv.mode || 0] + ' game is waiting: score ' + sv.score + ', ' +
+        sv.moves + ' moves, ' + (sv.doneSuits || []).length + '/8 runs, ' + fmt(sv.time || 0) + ' on the clock.';
+      $('btn-play').textContent = 'Continue game';
+      $('btn-play-alt').classList.remove('hidden');
+    } else {
+      $('card1-title').textContent = '1 suit';
+      $('card1-text').textContent = 'Relaxing: every card is a spade, so runs group together easily.' + bestText(0);
+      $('btn-play').textContent = 'Play 1 suit';
+      $('btn-play-alt').classList.add('hidden');
+    }
+    $('card2-text').textContent = 'A real challenge: spades and hearts, so same-suit runs take planning.' + bestText(1);
+    $('card3-text').textContent = 'Expert: all four suits, the classic hard Spider.' + bestText(2);
+    var wins = store.get('wins', 0) || 0, played = store.get('played', 0) || 0;
+    $('record').textContent = wins
+      ? 'Wins: ' + wins + (played ? ' of ' + played + ' games' : '') + ' · Tip: an empty column is your best tool.'
+      : 'Tip: prefer moves that turn over a face-down card, and keep an empty column free.';
+  }
+  $('btn-play').addEventListener('click', function () {
+    var sv = loadSave();
+    if (sv && sv.moves > 0) continueGame(); else freshStart(0, true);
+  });
+  $('btn-play-alt').addEventListener('click', function () { freshStart(0, true); });
+  $('btn-mode1').addEventListener('click', function () { freshStart(1, true); });
+  $('btn-mode2').addEventListener('click', function () { freshStart(2, true); });
+
+  // ── disposizioni per screenshot e prove ──
+  function arrange(n) {
+    suppressSave = true;
+    clearTimeout(stuckTimer);
+    if (n === 4 || n === 5 || n === 6) {
+      // 4: ultima scala da completare (Asso sulla colonna K..2) · 5: stallo
+      suitMode = 0; history = []; time = 420; won = false; flying = []; hintMark = null; selection = null;
+      if (n === 4) {
+        doneSuits = [0, 0, 0, 0, 0, 0, 0];
+        cols = Array.from({ length: 10 }, function () { return []; });
+        for (var r = 13; r >= 2; r--) cols[0].push({ r: r, s: 0, up: true });
+        cols[1].push({ r: 1, s: 0, up: true });
+        stock = []; score = 1190; moves = 118;
+      } else if (n === 5) {
+        doneSuits = [];
+        cols = Array.from({ length: 10 }, function (_, i) { return [{ r: 13, s: i % 4, up: true }]; });
+        stock = []; score = 402; moves = 99;
+      } else {
+        // 6: colonna vuota con stock pieno (deal bloccato da spiegare)
+        doneSuits = [];
+        cols = Array.from({ length: 10 }, function (_, i) { return i < 9 ? [{ r: 13, s: 0, up: true }] : []; });
+        stock = Array.from({ length: 10 }, function () { return { r: 7, s: 0, up: false }; });
+        score = 480; moves = 20;
+      }
+      enterGame(); updateHud();
+      if (n === 5) { suppressSave = false; scheduleStuckCheck(); }
+      return;
+    }
+    var modes = [0, 0, 1, 2], seeds = [0, 1234, 8812, 30210], steps = [0, 26, 34, 20], times = [0, 184, 371, 95];
+    suitMode = modes[n] || 0;
+    deal(seeds[n] || 1234);
+    doneSuits = []; score = 500; moves = 0; history = []; time = times[n] || 0; won = false;
+    flying = []; particles = []; hintMark = null; selection = null;
+    enterGame();
+    for (var k = 0; k < (steps[n] || 0); k++) {
+      var ms = legalMoves().filter(function (m) { return m.v > -5; });
+      if (ms.length) move(ms[0].a, ms[0].idx, ms[0].b);
+      else if (stock.length && !cols.some(function (c) { return !c.length; })) dealStock();
+      else break;
+    }
+    flying = []; particles = []; time = times[n] || 0;
+    if (n === 2) showHint();
+    updateHud();
+  }
+  window.__spider = {
+    arrange: arrange,
+    state: function () {
+      return {
+        state: state, mode: suitMode, score: score, moves: moves, time: Math.floor(time), won: won,
+        done: doneSuits.length, stock: stock.length, history: history.length,
+        cols: cols.map(function (c) { return c.map(function (x) { return [x.r, x.s, x.up ? 1 : 0]; }); }),
+        legal: legalMoves().length,
+        hint: (function () { var m = legalMoves().filter(function (x) { return x.v > -5; })[0]; return m ? { a: m.a, idx: m.idx, b: m.b, v: m.v } : null; })()
+      };
+    },
+    geo: function () { return { cw: geo.cw, ch: geo.ch, top: geo.top, rowY: geo.rowY, x0: geo.x0, gap: geo.gap }; },
+    cardXY: function (i, k) {
+      var p = cardPos(i, k), o = offsets(cols[i]);
+      var h = k === cols[i].length - 1 ? geo.ch : (cols[i][k].up ? o.up : o.down);
+      return { x: p.x + geo.cw / 2, y: p.y + Math.min(geo.ch / 2, h / 2 + 3) };
+    },
+    colXY: function (i) { return { x: colX(i) + geo.cw / 2, y: geo.top + geo.ch / 2 }; },
+    stockXY: function () { return { x: stockX() + geo.cw / 2, y: geo.rowY + geo.ch / 2 }; }
+  };
+
+  // ── avvio ──
+  suitMode = clamp(store.get('suits', 0) || 0, 0, 2);
+  deal(1234);
+  doneSuits = []; score = 500; moves = 0; history = []; time = 0; won = false;
+  resize(); paintSound(); refreshStart(); updateHud();
+  requestAnimationFrame(loop);
 })();
