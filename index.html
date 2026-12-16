@@ -3,20 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f4a33">
+  <meta name="theme-color" content="#4a0f1c">
   <title>Spider Solitaire</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="ui/pewplay-estetica.css">
 </head>
 <body>
-  <!-- Original PewPlay mark: a King-to-Jack spade run on green felt,
-       with a little spider hanging from its thread. -->
+  <!-- Original PewPlay mark: a King-to-Jack spade run on burgundy baize,
+       with a brass spider hanging from its thread. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-spider" viewBox="0 0 100 100">
-        <rect width="100" height="100" rx="20" fill="#0f4a33"/>
+        <rect width="100" height="100" rx="20" fill="#4a0f1c"/>
         <rect x="12" y="18" width="26" height="37" rx="4" fill="#fffdf8"/>
         <text x="16" y="32" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#1c1f2b">K</text>
         <path d="M25 48c4 5 7 8 7 11 0 2-2 4-4 3l2 5H20l2-5c-2 1-4-1-4-3 0-3 3-6 7-11z" fill="#1c1f2b"/>
@@ -27,12 +26,12 @@
         <text x="52" y="56" font-family="system-ui,sans-serif" font-size="14" font-weight="800" fill="#1c1f2b">J</text>
         <path d="M61 72c4 5 7 8 7 11 0 2-2 4-4 3l2 5H56l2-5c-2 1-4-1-4-3 0-3 3-6 7-11z" fill="#1c1f2b"/>
         <line x1="84" y1="0" x2="84" y2="22" stroke="rgba(255,255,255,.65)" stroke-width="1.6"/>
-        <g stroke="#14161f" stroke-width="2.4" stroke-linecap="round" fill="none">
+        <g stroke="#c9a24b" stroke-width="2.4" stroke-linecap="round" fill="none">
           <path d="M84 26 72 18"/><path d="M84 29 71 27"/><path d="M84 32 72 38"/><path d="M84 35 74 45"/>
           <path d="M84 26 96 18"/><path d="M84 29 97 27"/><path d="M84 32 96 38"/><path d="M84 35 94 45"/>
         </g>
-        <ellipse cx="84" cy="31" rx="6" ry="8" fill="#14161f"/>
-        <circle cx="84" cy="24" r="3.6" fill="#14161f"/>
+        <ellipse cx="84" cy="31" rx="6" ry="8" fill="#c9a24b"/>
+        <circle cx="84" cy="24" r="3.6" fill="#c9a24b"/>
       </symbol>
     </defs>
   </svg>
@@ -41,13 +40,23 @@
     <canvas id="game" role="img" aria-label="Spider Solitaire table: ten columns of cards, completed King-to-Ace runs at the top left and the stock at the top right. Drag or tap cards to move them, or use the arrow keys and Enter."></canvas>
     <p id="sr-status" class="sr-only" aria-live="polite"></p>
 
-    <div id="hud" class="hidden">
-      <span id="hud-score" class="chip">Score 500</span>
-      <span id="hud-moves" class="chip">0 moves · 0:00</span>
-      <span id="hud-runs" class="chip">0/8 runs</span>
+    <div id="hud" class="hidden" aria-hidden="true">
+      <div id="hud-mode">
+        <div class="mode-name" id="hud-mode-name">1 suit</div>
+        <div class="mode-sub">King-to-Ace, same suit</div>
+      </div>
+      <div id="scoreboard">
+        <div class="sb-label">Score</div>
+        <div class="sb-score" id="hud-score">500</div>
+        <div class="sb-sub"><span id="hud-moves">0 moves · 0:00</span><span class="sb-dot">·</span><span id="hud-runs">0/8 runs</span></div>
+        <div class="sb-runs" id="sb-runs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
     </div>
 
-    <div id="corner" class="hidden">
+    <div id="corner">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
       <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
       </button>
@@ -71,25 +80,25 @@
           <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-spider"/></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Spider Solitaire</h1>
-            <p class="pp-start-lead">Two decks, ten columns: build King-to-Ace runs in the same suit to clear them from the table.</p>
+            <p class="pp-start-lead">Two decks, ten columns on the burgundy baize: build King-to-Ace runs in the same suit to clear them from the table. Drag or tap cards; the red button top-right is fullscreen.</p>
           </div>
         </header>
         <div class="pp-modes">
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1a6b4a"/><rect x="18" y="14" width="28" height="40" rx="4" fill="#fffdf8"/><text x="23" y="29" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text><rect x="42" y="24" width="28" height="40" rx="4" fill="#fffdf8"/><text x="47" y="39" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">Q</text><rect x="66" y="34" width="28" height="40" rx="4" fill="#fffdf8"/><text x="71" y="49" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">J</text><line x1="128" y1="0" x2="128" y2="30" stroke="rgba(255,255,255,.65)" stroke-width="1.6"/><g stroke="#14161f" stroke-width="2.6" stroke-linecap="round" fill="none"><path d="M128 36 114 27"/><path d="M128 40 113 39"/><path d="M128 44 115 52"/><path d="M128 36 142 27"/><path d="M128 40 143 39"/><path d="M128 44 141 52"/></g><ellipse cx="128" cy="41" rx="7" ry="9" fill="#14161f"/></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#6e1423"/><rect x="18" y="14" width="28" height="40" rx="4" fill="#fffdf8"/><text x="23" y="29" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text><rect x="42" y="24" width="28" height="40" rx="4" fill="#fffdf8"/><text x="47" y="39" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">Q</text><rect x="66" y="34" width="28" height="40" rx="4" fill="#fffdf8"/><text x="71" y="49" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">J</text><line x1="128" y1="0" x2="128" y2="30" stroke="rgba(255,255,255,.65)" stroke-width="1.6"/><g stroke="#c9a24b" stroke-width="2.6" stroke-linecap="round" fill="none"><path d="M128 36 114 27"/><path d="M128 40 113 39"/><path d="M128 44 115 52"/><path d="M128 36 142 27"/><path d="M128 40 143 39"/><path d="M128 44 141 52"/></g><ellipse cx="128" cy="41" rx="7" ry="9" fill="#c9a24b"/></svg>
             <h2 id="card1-title" class="pp-mode-title">1 suit</h2>
             <p id="card1-text" class="pp-mode-text">Relaxing: every card is a spade, so runs group together easily.</p>
             <button id="btn-play" class="pp-btn primary" type="button">Play 1 suit</button>
             <button id="btn-play-alt" class="pp-btn ghost hidden" type="button">New 1-suit game instead</button>
           </article>
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#0f4a33"/><rect x="22" y="16" width="28" height="40" rx="4" fill="#fffdf8"/><text x="27" y="31" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">9</text><rect x="52" y="26" width="28" height="40" rx="4" fill="#fffdf8"/><text x="57" y="41" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">8</text><rect x="92" y="16" width="28" height="40" rx="4" fill="#fffdf8"/><text x="97" y="31" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="112" y="26" width="28" height="40" rx="4" fill="#fffdf8"/><text x="117" y="41" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">Q</text></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#4a0f1c"/><rect x="22" y="16" width="28" height="40" rx="4" fill="#fffdf8"/><text x="27" y="31" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">9</text><rect x="52" y="26" width="28" height="40" rx="4" fill="#fffdf8"/><text x="57" y="41" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">8</text><rect x="92" y="16" width="28" height="40" rx="4" fill="#fffdf8"/><text x="97" y="31" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="112" y="26" width="28" height="40" rx="4" fill="#fffdf8"/><text x="117" y="41" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">Q</text></svg>
             <h2 class="pp-mode-title">2 suits</h2>
             <p id="card2-text" class="pp-mode-text">A real challenge: spades and hearts, so same-suit runs take planning.</p>
             <button id="btn-mode1" class="pp-btn primary" type="button">Play 2 suits</button>
           </article>
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#083020"/><rect x="14" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="19" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text><rect x="48" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="53" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="82" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="87" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="116" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="121" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#3d0a16"/><rect x="14" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="19" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text><rect x="48" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="53" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="82" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="87" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#d2273f">K</text><rect x="116" y="20" width="28" height="40" rx="4" fill="#fffdf8"/><text x="121" y="35" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#1c1f2b">K</text></svg>
             <h2 class="pp-mode-title">4 suits</h2>
             <p id="card3-text" class="pp-mode-text">Expert: all four suits, the classic hard Spider.</p>
             <button id="btn-mode2" class="pp-btn primary" type="button">Play 4 suits</button>
@@ -118,6 +127,5 @@
 
   <script src="cards.js"></script>
   <script src="game.js"></script>
-  <script src="ui/pewplay-estetica.js"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Spider Solitaire",
-  "description": "Build King-to-Ace runs in the same suit to clear all ten columns in Spider Solitaire with 1, 2 or 4 suits. Hints, undo and autosave. Free in your browser.",
-  "about": "Spider Solitaire is one of the most popular patience games, played with two full decks across ten columns. You can stack any card on a card one rank higher, but only runs of the same suit can be moved together. Complete a full run from King down to Ace in one suit and it leaves the table; clear all eight runs to win.\n\nWhen you run out of useful moves, tap the deck to deal one new card onto every column. Empty columns are precious, since any card or run can go there. Choose one suit for a relaxing game, two suits for a real challenge or all four suits for an expert puzzle.\n\nDrag cards with the mouse or your finger, tap a card to send it to the best spot, or play with the arrow keys and Enter. Unlimited undo and hints that explain the suggested move help you out, your game is saved automatically so you can continue later, and your best score is kept for each difficulty.",
+  "description": "Build King-to-Ace runs in the same suit to clear all ten columns in Spider Solitaire with 1, 2 or 4 suits, on a burgundy-and-brass parlour table. Hints, undo and autosave. Free in your browser.",
+  "about": "Spider Solitaire is one of the most popular patience games, played with two full decks across ten columns on a burgundy baize table with a wooden frame and a brass spider emblem. You can stack any card on a card one rank higher, but only runs of the same suit can be moved together. Complete a full run from King down to Ace in one suit and it leaves the table; clear all eight runs to win. The big scoreboard at the top shows your score, moves, time and how many of the eight runs are done, with a brass dot for each completed run.\n\nWhen you run out of useful moves, tap the deck to deal one new card onto every column. Empty columns are precious, since any card or run can go there. Choose one suit for a relaxing game, two suits for a real challenge or all four suits for an expert puzzle.\n\nDrag cards with the mouse or your finger, tap a card to send it to the best spot, or play with the arrow keys and Enter. The wooden buttons along the bottom give you Undo, Hint, Deal row and New game; unlimited undo and hints that explain the suggested move help you out, your game is saved automatically so you can continue later, and your best score is kept for each difficulty. The red button at the top right switches to fullscreen.",
   "howToPlay": "Move cards onto a card one rank higher; only runs of the same suit can be moved as a group. Turn over face-down cards by moving the cards on top of them. Tap the stock to deal ten new cards when no column is empty. Clear all eight King-to-Ace runs of the same suit to win.",
   "controls": [
     {
@@ -30,6 +30,10 @@
       "action": "Take back a move"
     },
     {
+      "input": "Red button / Esc",
+      "action": "Fullscreen on/off (Esc leaves fullscreen without pausing)"
+    },
+    {
       "input": "Esc / P",
       "action": "Pause"
     }
@@ -47,7 +51,7 @@
     },
     {
       "question": "Can I play on a phone or tablet?",
-      "answer": "Yes. Tap a card to move it automatically or drag it where you want. Landscape gives the biggest cards on phones; tablets work great in both orientations."
+      "answer": "Yes. Tap a card to move it automatically or drag it where you want; Undo, Hint, Deal row and New game stay along the bottom. Landscape gives the biggest cards on phones; tablets work great in both orientations."
     },
     {
       "question": "What is the difference between 1, 2 and 4 suits?",
