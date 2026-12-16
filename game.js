@@ -1,5 +1,7 @@
 // ================================================================
-//  SPIDER SOLITAIRE — PewPlay (originale PewPlay, revisionato 15/12/2026)
+//  SPIDER SOLITAIRE — PewPlay, rifacimento profondo: salotto
+//  borgogna/legno-ottone, ragno-emblema, HUD zero-barre con
+//  punteggio grande, fullscreen rosso anche in menu.
 //  Mantenuti: 10 colonne, 104 carte, 1/2/4 semi, distribuzione
 //  54 + 5 file da 10, sole sequenze dello stesso seme si muovono
 //  insieme, scala K-A completata lascia il tavolo, punteggio
@@ -17,7 +19,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var canvas = $('game'), ctx = canvas.getContext('2d');
   var startEl = $('start'), overlayEl = $('overlay'), hudEl = $('hud'),
-      cornerEl = $('corner'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status');
+      cornerEl = $('corner'), barEl = $('bar'), msgEl = $('msg'), srEl = $('sr-status'),
+      btnFs = $('btn-fullscreen');
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ── salvataggi (prefisso gioco; vecchie chiavi suits/best-*/muted intatte) ──
@@ -109,7 +112,7 @@
   function enterGame() {
     state = 'playing';
     startEl.classList.add('hidden'); overlayEl.classList.add('hidden');
-    hudEl.classList.remove('hidden'); cornerEl.classList.remove('hidden'); barEl.classList.remove('hidden');
+    hudEl.classList.remove('hidden'); barEl.classList.remove('hidden'); // corner sempre visibile (fullscreen anche in menu)
     cursor = { col: 0, idx: Math.max(0, cols[0].length - 1) };
     layout(); updateHud();
   }
@@ -209,7 +212,7 @@
   function burst(x, y, n) {
     for (var i = 0; i < n; i++) particles.push({
       x: x, y: y, vx: (Math.random() - 0.5) * 420, vy: -Math.random() * 320 - 40,
-      life: 0.9 + Math.random() * 0.6, col: ['#f2b632', '#ffffff', '#7de0b0', '#ff6b8b'][i % 4]
+      life: 0.9 + Math.random() * 0.6, col: ['#c9a24b', '#f7ecd4', '#a83a4a', '#e3c87e'][i % 4]
     });
   }
 
@@ -329,12 +332,15 @@
 
   // ── geometria ──
   function layout() {
-    var pad = 8;
-    var cw = Math.min((W - pad * 2) / 10.4, (H - 165) / 4.7, 104);
+    var pad = 14;
+    var cw = Math.min((W - pad * 2) / 10.4, (H - 210) / 4.25, 104);
     cw = Math.max(24, cw);
     var ch = cw * 1.4;
     var gap = Math.min((W - pad * 2 - cw * 10) / 9, cw * 0.16);
-    var rowY = W < 560 ? 64 : 58;
+    // la riga foundation/stock sta sotto l'HUD grande (pannello +
+    // punteggio centrale); in verticale il punteggio scende sotto
+    // la riga modalità/corner, in orizzontale basso si compatta
+    var rowY = H <= 560 ? 86 : (W <= 640 ? 160 : 124);
     geo = { cw: cw, ch: ch, gap: gap, x0: (W - cw * 10 - gap * 9) / 2, rowY: rowY, top: rowY + ch + 14 };
   }
   var colX = function (i) { return geo.x0 + i * (geo.cw + geo.gap); };
@@ -380,12 +386,58 @@
     if (dash) ctx.setLineDash([7, 5]);
     ctx.stroke(); ctx.restore();
   }
+  function drawTable() {
+    // cornice in legno scuro con venature
+    var wg = ctx.createLinearGradient(0, 0, W, H);
+    wg.addColorStop(0, '#5a3a20'); wg.addColorStop(0.5, '#4a2c17'); wg.addColorStop(1, '#38200f');
+    ctx.fillStyle = wg; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(20,10,4,.35)'; ctx.lineWidth = 1.4;
+    for (var x = 46; x < W; x += 92) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 14, H); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(227,200,126,.10)';
+    for (var y = 30; y < H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y + 8); ctx.stroke(); }
+    // baize borgogna dentro la cornice, filetto ottone
+    var m = Math.min(W, H) < 500 ? 9 : 15;
+    var g = ctx.createRadialGradient(W / 2, H * 0.36, 20, W / 2, H / 2, Math.max(W, H) * 0.82);
+    g.addColorStop(0, '#7a1a2c'); g.addColorStop(0.55, '#5c1220'); g.addColorStop(1, '#420c18');
+    ctx.beginPath(); ctx.roundRect(m, m, W - m * 2, H - m * 2, 18);
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = 'rgba(201,162,75,.65)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(m + 6, m + 6, W - m * 2 - 12, H - m * 2 - 12, 13);
+    ctx.strokeStyle = 'rgba(201,162,75,.28)'; ctx.lineWidth = 1.2; ctx.stroke();
+    // ragno-emblema: ragnatela ottone tenue al centro del tavolo
+    var cx = W / 2, cy = H * 0.60, R = Math.min(W, H) * 0.30, i, k;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(227,200,126,.16)'; ctx.lineWidth = 1.6;
+    for (k = 1; k <= 4; k++) {
+      ctx.beginPath();
+      for (i = 0; i <= 8; i++) {
+        var a = i / 8 * Math.PI * 2, rr = R * k / 4 * (i % 2 ? 0.86 : 1);
+        var px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
+        if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+    }
+    for (i = 0; i < 8; i++) {
+      var a2 = i / 8 * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a2) * R, cy + Math.sin(a2) * R); ctx.stroke();
+    }
+    // il ragno al centro della tela
+    ctx.strokeStyle = 'rgba(227,200,126,.34)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    var leg = R * 0.16;
+    [[-1,-0.7],[-1,-0.15],[-1,0.45],[-0.8,0.95],[1,-0.7],[1,-0.15],[1,0.45],[0.8,0.95]].forEach(function (d) {
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(cx + d[0] * leg * 0.8, cy + d[1] * leg - leg * 0.35,
+                           cx + d[0] * leg * 1.25, cy + d[1] * leg + leg * 0.3);
+      ctx.stroke();
+    });
+    ctx.fillStyle = 'rgba(227,200,126,.38)';
+    ctx.beginPath(); ctx.ellipse(cx, cy + leg * 0.18, leg * 0.34, leg * 0.46, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy - leg * 0.34, leg * 0.24, 0, 7); ctx.fill();
+    ctx.restore();
+  }
   function draw() {
-    var light = document.documentElement.getAttribute('data-theme') === 'light';
-    var g = ctx.createRadialGradient(W / 2, H * 0.38, 20, W / 2, H / 2, Math.max(W, H) * 0.85);
-    if (light) { g.addColorStop(0, '#2e8a63'); g.addColorStop(1, '#17684a'); }
-    else { g.addColorStop(0, '#1a6b4a'); g.addColorStop(1, '#083020'); }
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    drawTable();
     if (!cols) return;
     layout();
     var cw = geo.cw, ch = geo.ch, i, k;
@@ -396,10 +448,10 @@
     }
     // stock
     var sx = stockX(), piles = Math.ceil(stock.length / 10);
-    for (k = piles - 1; k >= 0; k--) C.back(ctx, sx - k * cw * 0.18, geo.rowY, cw, ch, '#c0392b');
+    for (k = piles - 1; k >= 0; k--) C.back(ctx, sx - k * cw * 0.18, geo.rowY, cw, ch, '#6e1423');
     if (!piles) C.slot(ctx, sx, geo.rowY, cw, ch, '');
     if (piles) {
-      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      ctx.fillStyle = 'rgba(247,236,212,.92)';
       ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       ctx.fillText(piles + (piles === 1 ? ' row' : ' rows'), sx + cw / 2, geo.rowY + ch + 2);
     }
@@ -410,28 +462,28 @@
       var o = offsets(col), y = geo.top;
       for (k = 0; k < col.length; k++) {
         if (drag && drag.from === i && k >= drag.idx) break;
-        if (col[k].up) C.face(ctx, colX(i), y, cw, ch, col[k]); else C.back(ctx, colX(i), y, cw, ch, '#c0392b');
+        if (col[k].up) C.face(ctx, colX(i), y, cw, ch, col[k]); else C.back(ctx, colX(i), y, cw, ch, '#6e1423');
         y += col[k].up ? o.up : o.down;
       }
     }
     // evidenze: hint, selezione tastiera, cursore, bersaglio drag
     if (hintMark && performance.now() < hintMark.until) {
       var hp = cardPos(hintMark.a, hintMark.idx);
-      outline(hp.x, hp.y, cw, ch, '#2fd47a');
+      outline(hp.x, hp.y, cw, ch, '#58c98a');
       var dp = cols[hintMark.b].length ? cardPos(hintMark.b, cols[hintMark.b].length - 1) : { x: colX(hintMark.b), y: geo.top };
-      outline(dp.x, dp.y, cw, ch, '#ffd54a', true);
+      outline(dp.x, dp.y, cw, ch, '#e3c87e', true);
     }
-    if (selection) { var sp = cardPos(selection.col, selection.idx); outline(sp.x, sp.y, cw, ch, '#ffb400'); }
+    if (selection) { var sp = cardPos(selection.col, selection.idx); outline(sp.x, sp.y, cw, ch, '#e8a33d'); }
     if (kbActive && state === 'playing') {
       var ci = clamp(cursor.col, 0, 9);
       var rp = cols[ci].length ? cardPos(ci, clamp(cursor.idx, 0, cols[ci].length - 1)) : { x: colX(ci), y: geo.top };
-      outline(rp.x, rp.y, cw, ch, '#ffffff');
+      outline(rp.x, rp.y, cw, ch, '#f7ecd4');
     }
     if (drag && drag.moved) {
       var tgt = dropColumn(drag);
       if (tgt >= 0 && tgt !== drag.from) {
         var tp = cols[tgt].length ? cardPos(tgt, cols[tgt].length - 1) : { x: colX(tgt), y: geo.top };
-        outline(tp.x, tp.y, cw, ch, canDrop(tgt, cols[drag.from][drag.idx]) ? '#2fd47a' : '#ff6b6b', true);
+        outline(tp.x, tp.y, cw, ch, canDrop(tgt, cols[drag.from][drag.idx]) ? '#58c98a' : '#e05a4a', true);
       }
       var run = cols[drag.from].slice(drag.idx), oo = offsets(cols[drag.from]);
       run.forEach(function (c, idx) {
@@ -541,6 +593,7 @@
   document.addEventListener('keydown', function (e) {
     var tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || state === 'menu') return;
+    if (e.code === 'Escape' && fsElement()) return; // Esc esce dal fullscreen, niente pausa
     if (e.code === 'KeyM') { toggleSound(); return; }
     if (state === 'paused') { if (e.code === 'Escape' || e.code === 'KeyP') resume(); return; }
     if (state !== 'playing') return;
@@ -585,9 +638,12 @@
   // ── HUD / messaggi / pannelli ──
   function updateHud() {
     if (!cols) return;
-    $('hud-score').textContent = 'Score ' + score;
+    $('hud-score').textContent = score;
     $('hud-moves').textContent = moves + (moves === 1 ? ' move · ' : ' moves · ') + fmt(time);
     $('hud-runs').textContent = doneSuits.length + '/8 runs';
+    $('hud-mode-name').textContent = SUITS_LABEL[suitMode];
+    var dots = $('sb-runs').children;
+    for (var di = 0; di < dots.length; di++) dots[di].className = di < doneSuits.length ? 'on' : '';
     $('btn-undo').disabled = !history.length;
     $('btn-deal').disabled = !stock.length;
   }
@@ -623,7 +679,7 @@
     save();
     state = 'menu';
     overlayEl.classList.add('hidden');
-    hudEl.classList.add('hidden'); cornerEl.classList.add('hidden'); barEl.classList.add('hidden');
+    hudEl.classList.add('hidden'); barEl.classList.add('hidden');
     refreshStart();
     startEl.classList.remove('hidden');
   }
@@ -640,6 +696,28 @@
     b.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
   }
   $('btn-sound').addEventListener('click', function (e) { toggleSound(); e.currentTarget.blur(); });
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    tone(660, 0.05, 'triangle', 0.05); btnFs.blur();
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+  });
   $('btn-pause').addEventListener('click', function (e) { pause(); e.currentTarget.blur(); });
   $('btn-undo').addEventListener('click', function (e) { undo(); e.currentTarget.blur(); });
   $('btn-hint').addEventListener('click', function (e) { showHint(); e.currentTarget.blur(); });

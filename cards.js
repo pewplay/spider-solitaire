@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-  const RED = '#d2273f', BLACK = '#1c1f2b';
+  const RED = '#b01e32', BLACK = '#2b2030';
   const isRed = s => s === 1 || s === 2;
 
   function suit(c, s, x, y, size, color) {
@@ -56,7 +56,7 @@
     const r = w * 0.09;
     c.save();
     c.shadowColor = 'rgba(0,0,0,.28)'; c.shadowBlur = w * 0.08; c.shadowOffsetY = w * 0.03;
-    rr(c, x, y, w, h, r); c.fillStyle = '#fffdf8'; c.fill();
+    rr(c, x, y, w, h, r); c.fillStyle = '#fffaf0'; c.fill();
     c.restore();
     rr(c, x, y, w, h, r); c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = 1; c.stroke();
     const col = isRed(card.s) ? RED : BLACK;
@@ -78,7 +78,7 @@
       // figure: cornice colorata con iniziale e seme
       const fx = x + w * 0.14, fy = y + h * 0.33, fw = w * 0.72, fh = h * 0.58;
       const g = c.createLinearGradient(fx, fy, fx, fy + fh);
-      g.addColorStop(0, isRed(card.s) ? '#ffe3e6' : '#e3e8f7'); g.addColorStop(1, isRed(card.s) ? '#ffc9d0' : '#c9d3ef');
+      g.addColorStop(0, isRed(card.s) ? '#f6e3d3' : '#efe6cf'); g.addColorStop(1, isRed(card.s) ? '#e8c4ae' : '#ddcda3');
       rr(c, fx, fy, fw, fh, w * 0.06); c.fillStyle = g; c.fill();
       c.strokeStyle = col; c.lineWidth = Math.max(1, w * 0.02); c.stroke();
       c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -86,13 +86,13 @@
       c.fillText(label, fx + fw / 2, fy + fh * 0.4);
       suit(c, card.s, fx + fw / 2, fy + fh * 0.78, fh * 0.26);
       // corona per il re, punto per la regina
-      if (card.r === 13) { c.beginPath(); const cx = fx + fw / 2, cy = fy + fh * 0.1, cw = fw * 0.36; c.moveTo(cx - cw / 2, cy + 6); c.lineTo(cx - cw / 2, cy - 4); c.lineTo(cx - cw / 4, cy + 1); c.lineTo(cx, cy - 6); c.lineTo(cx + cw / 4, cy + 1); c.lineTo(cx + cw / 2, cy - 4); c.lineTo(cx + cw / 2, cy + 6); c.closePath(); c.fillStyle = '#e0b030'; c.fill(); }
+      if (card.r === 13) { c.beginPath(); const cx = fx + fw / 2, cy = fy + fh * 0.1, cw = fw * 0.36; c.moveTo(cx - cw / 2, cy + 6); c.lineTo(cx - cw / 2, cy - 4); c.lineTo(cx - cw / 4, cy + 1); c.lineTo(cx, cy - 6); c.lineTo(cx + cw / 4, cy + 1); c.lineTo(cx + cw / 2, cy - 4); c.lineTo(cx + cw / 2, cy + 6); c.closePath(); c.fillStyle = '#c9a24b'; c.fill(); }
     }
     if (dim) { rr(c, x, y, w, h, r); c.fillStyle = 'rgba(0,0,0,.25)'; c.fill(); }
     if (hl) {
       rr(c, x - 1, y - 1, w + 2, h + 2, r);
       c.lineWidth = Math.max(2.5, w * 0.05);
-      c.strokeStyle = hl === 'sel' ? '#ffb400' : hl === 'hint' ? '#2fd47a' : '#5ab8ff';
+      c.strokeStyle = hl === 'sel' ? '#e8a33d' : hl === 'hint' ? '#58c98a' : '#c9a24b';
       c.stroke();
     }
   }
@@ -108,8 +108,38 @@
     g.addColorStop(0, color || '#3d5afe'); g.addColorStop(1, shade(color || '#3d5afe'));
     rr(c, x + m, y + m, w - m * 2, h - m * 2, r * 0.7); c.fillStyle = g; c.fill();
     c.save(); rr(c, x + m, y + m, w - m * 2, h - m * 2, r * 0.7); c.clip();
-    c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = Math.max(1, w * 0.025);
-    for (let k = -h; k < w + h; k += w * 0.16) { c.beginPath(); c.moveTo(x + k, y); c.lineTo(x + k - h, y + h); c.stroke(); c.beginPath(); c.moveTo(x + k - h, y); c.lineTo(x + k, y + h); c.stroke(); }
+    // filetto ottone interno
+    c.strokeStyle = 'rgba(227,200,126,.75)'; c.lineWidth = Math.max(1.2, w * 0.028);
+    rr(c, x + m * 1.9, y + m * 1.9, w - m * 3.8, h - m * 3.8, r * 0.5); c.stroke();
+    // ragnatela con ragno-emblema al centro
+    const cx = x + w / 2, cy = y + h / 2, R = Math.min(w, h) * 0.34;
+    c.strokeStyle = 'rgba(227,200,126,.5)'; c.lineWidth = Math.max(1, w * 0.02);
+    for (let k = 1; k <= 3; k++) {
+      c.beginPath();
+      for (let i = 0; i <= 8; i++) {
+        const a = i / 8 * Math.PI * 2, rr2 = R * k / 3 * (i % 2 ? 0.86 : 1);
+        const px = cx + Math.cos(a) * rr2, py = cy + Math.sin(a) * rr2;
+        if (i) c.lineTo(px, py); else c.moveTo(px, py);
+      }
+      c.stroke();
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke();
+    }
+    const leg = R * 0.42;
+    c.strokeStyle = 'rgba(247,236,212,.92)'; c.lineWidth = Math.max(1.4, w * 0.035); c.lineCap = 'round';
+    [[-1,-0.7],[-1,-0.15],[-1,0.45],[-0.8,0.95],[1,-0.7],[1,-0.15],[1,0.45],[0.8,0.95]].forEach(d => {
+      c.beginPath(); c.moveTo(cx, cy);
+      c.quadraticCurveTo(cx + d[0] * leg * 0.8, cy + d[1] * leg - leg * 0.35,
+                         cx + d[0] * leg * 1.25, cy + d[1] * leg + leg * 0.3);
+      c.stroke();
+    });
+    c.fillStyle = '#f7ecd4';
+    c.beginPath(); c.ellipse(cx, cy + leg * 0.18, leg * 0.34, leg * 0.46, 0, 0, 7); c.fill();
+    c.beginPath(); c.arc(cx, cy - leg * 0.34, leg * 0.24, 0, 7); c.fill();
+    c.fillStyle = '#c9a24b';
+    c.beginPath(); c.arc(cx, cy + leg * 0.2, leg * 0.13, 0, 7); c.fill();
     c.restore();
   }
   function shade(hex) {
@@ -119,11 +149,11 @@
   }
   function slot(c, x, y, w, h, label) {
     rr(c, x, y, w, h, w * 0.09);
-    c.fillStyle = 'rgba(0,0,0,.12)'; c.fill();
-    c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 1.5; c.setLineDash([5, 5]); c.stroke(); c.setLineDash([]);
+    c.fillStyle = 'rgba(38,6,14,.35)'; c.fill();
+    c.strokeStyle = 'rgba(227,200,126,.55)'; c.lineWidth = 1.5; c.setLineDash([5, 5]); c.stroke(); c.setLineDash([]);
     if (label !== undefined && label !== null) {
-      if (typeof label === 'number') suit(c, label, x + w / 2, y + h / 2, w * 0.4, 'rgba(255,255,255,.22)');
-      else { c.fillStyle = 'rgba(255,255,255,.3)'; c.font = `800 ${w * 0.22}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, y + h / 2); }
+      if (typeof label === 'number') suit(c, label, x + w / 2, y + h / 2, w * 0.4, 'rgba(227,200,126,.35)');
+      else { c.fillStyle = 'rgba(227,200,126,.55)'; c.font = `800 ${w * 0.22}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, x + w / 2, y + h / 2); }
     }
   }
 
