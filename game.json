@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Spider Solitaire",
-  "description": "Build King-to-Ace runs in the same suit to clear all ten columns in Spider Solitaire with 1, 2 or 4 suits, on a burgundy-and-brass parlour table. Hints, undo and autosave. Free in your browser.",
-  "about": "Spider Solitaire is one of the most popular patience games, played with two full decks across ten columns on a burgundy baize table with a wooden frame and a brass spider emblem. You can stack any card on a card one rank higher, but only runs of the same suit can be moved together. Complete a full run from King down to Ace in one suit and it leaves the table; clear all eight runs to win. The big scoreboard at the top shows your score, moves, time and how many of the eight runs are done, with a brass dot for each completed run.\n\nWhen you run out of useful moves, tap the deck to deal one new card onto every column. Empty columns are precious, since any card or run can go there. Choose one suit for a relaxing game, two suits for a real challenge or all four suits for an expert puzzle.\n\nDrag cards with the mouse or your finger, tap a card to send it to the best spot, or play with the arrow keys and Enter. The wooden buttons along the bottom give you Undo, Hint, Deal row and New game; unlimited undo and hints that explain the suggested move help you out, your game is saved automatically so you can continue later, and your best score is kept for each difficulty. The red button at the top right switches to fullscreen.",
-  "howToPlay": "Move cards onto a card one rank higher; only runs of the same suit can be moved as a group. Turn over face-down cards by moving the cards on top of them. Tap the stock to deal ten new cards when no column is empty. Clear all eight King-to-Ace runs of the same suit to win.",
+  "seoTitle": "Spider Solitaire: Free Online, 1, 2 and 4 Suits",
+  "description": "Spider Solitaire is free to play online with 1, 2 or 4 suits: build King to Ace runs and clear ten columns, with hints, undo and autosave.",
+  "about": "Spider Solitaire is one of the most popular patience games, played with two full decks across ten columns on a burgundy baize table with a wooden frame and a brass spider emblem. You can stack any card on a card one rank higher, but only runs of the same suit can be moved together. Complete a full run from King down to Ace in one suit and it leaves the table; clear all eight runs to win. The big scoreboard at the top shows your score, moves, time and how many of the eight runs are done, with a brass dot for each completed run.\n\nWhen you run out of useful moves, tap the deck to deal one new card onto every column. Empty columns are precious, since any card or run can go there. Choose one suit for a relaxing game, two suits for a real challenge or all four suits for an expert puzzle.\n\nDrag cards with the mouse or your finger, tap a card to send it to the best spot, or play with the arrow keys and Enter. The wooden buttons along the bottom give you Undo, Hint, Deal row and New game; unlimited undo and hints that explain the suggested move help you out, your game is saved automatically so you can continue later, and your best score is kept for each difficulty.",
+  "howToPlay": "Spider Solitaire is a two-deck card game where you win by clearing eight King-to-Ace runs of one suit. Across ten columns, place a card on one that is one rank higher. Only runs of the same suit move together. Move cards off face-down cards to reveal them. Drag, tap to send a card to the best spot, or use arrow keys and Enter.\n\nDeal ten new cards from the stock when no column is empty. An empty column can take any card or run. Each completed suit run leaves the table, and clearing all eight wins. Choose one, two or four suits; more suits make it harder. Unlimited Undo and explanatory hints are available. Your game saves automatically, with a best score for each difficulty.",
   "controls": [
     {
       "input": "Drag",
@@ -45,6 +46,14 @@
     "Before dealing a new row, tidy up the columns so the new cards do not bury long runs."
   ],
   "faq": [
+    {
+      "question": "How do you play Spider Solitaire?",
+      "answer": "Build descending columns and group cards of the same suit. Reveal hidden cards, create empty columns, and complete full King-to-Ace runs. Clear all eight runs to finish the game."
+    },
+    {
+      "question": "How many decks are used in Spider Solitaire?",
+      "answer": "Two full decks are used across ten columns. You can choose one suit for a relaxed game, two for a challenge, or all four for an expert puzzle."
+    },
     {
       "question": "Is Spider Solitaire free to play?",
       "answer": "Yes. Spider Solitaire is free and runs in your browser, with no download or sign-up."
